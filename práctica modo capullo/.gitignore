@@ -1,0 +1,4 @@
+/target/
+*.class
+/ficheros/catalogo_*.csv
+/ficheros/catalogo_*.dat
