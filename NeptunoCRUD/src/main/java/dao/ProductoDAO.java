@@ -125,7 +125,8 @@ public class ProductoDAO {
     }
 
     // 2. Cargar los productos desde CSV en lotes de 10.
-    public int cargarProductos(File fichero) throws IOException, SQLException {
+    public int cargarProductos(String ruta) throws IOException, SQLException {
+        File fichero = ruta == null ? null : new File(ruta);
         if (fichero == null || !fichero.isFile() || !fichero.canRead()
                 || !fichero.getName().toLowerCase(Locale.ROOT).endsWith(".csv")) {
             throw new IOException("Debe indicar un fichero CSV existente y legible.");
