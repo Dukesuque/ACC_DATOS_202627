@@ -1,0 +1,7 @@
+2026-12-16 19:34:48 Método: Fichero Csv a Binario Fichero entrada: src/Tarea2/empleados.csv Fichero salida: src/Tarea2/empleados.dat
+2026-12-16 19:34:48 Método: Fichero Binario a Csv Fichero entrada: src/Tarea2/empleados.dat Fichero salida: src/Tarea2/empleados_recuperados.csv
+2026-12-16 20:14:38 Método: Fichero Csv a Binario Fichero entrada: src/Tarea2/empleados.csv Fichero salida: src/Tarea2/empleados.dat
+2026-12-16 20:14:38 Método: Fichero Binario a Csv Fichero entrada: src/Tarea2/empleados.dat Fichero salida: src/Tarea2/empleados_recuperados.csv
+2026-12-16 20:14:38 Método: Ordenar archivoCSV Fichero entrada: src/Tarea2/empleados.csv Fichero salida: src/Tarea2/empleados_ord.csv
+2026-12-16 20:14:38 Método: Fichero Binario ordenado Fichero entrada: src/Tarea2/empleados.dat Fichero salida: src/Tarea2/empleados_ord.dat
+2026-12-16 20:14:38 Método: Fichero Binario a csv ordenado Fichero entrada: src/Tarea2/empleados.dat Fichero salida: src/Tarea2/empleados_desde_dat_ord.csv
