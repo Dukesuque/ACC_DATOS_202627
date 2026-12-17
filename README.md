@@ -314,6 +314,66 @@ Lee y convierte el fichero antes de abrir la transacción. Esta entrada tiene cu
     }
 ```
 
+### 3.1 Variante del DAO si el parámetro es `File`
+
+*Ampliación de repaso añadida el 17/12/2026, después de la práctica.*
+
+Si el enunciado recibe un `File` en lugar de la ruta como `String`, el `main` construye el fichero y el DAO valida que exista y sea legible. No hace falta cambiar la conexión ni el modelo.
+
+```java
+import java.io.File;
+
+// En el main:
+File fichero = new File("ficheros/productosNuevos.csv");
+int insertados = dao.cargarProductos(fichero);
+System.out.println("Productos insertados: " + insertados);
+```
+
+#### Adaptar el ejemplo de cuatro columnas del apartado 3
+
+Esta variante reutiliza `leerCsv(String archivo)` del apartado 3 y `insertarLotes(...)` del apartado 6. Si empleas la interfaz `dao`, declara `int cargarProductos(File fichero) throws IOException, SQLException;` y utiliza la firma que corresponda a tu ejercicio.
+
+```java
+public int cargarProductos(File fichero) throws IOException, SQLException {
+    if (fichero == null || !fichero.isFile() || !fichero.canRead()
+            || !fichero.getName().toLowerCase(Locale.ROOT).endsWith(".csv")) {
+        throw new IOException("El fichero CSV no es valido");
+    }
+
+    ArrayList<Producto> lista = leerCsv(fichero.getPath());
+
+    String sql = "INSERT INTO productos "
+            + "(Nombre, IdProveedor, Categoria, PrecioUnidad) VALUES (?, ?, ?, ?)";
+
+    insertarLotes(lista, sql, false);
+    return lista.size(); // Solo se devuelve si toda la transaccion ha terminado bien.
+}
+```
+
+Si prefieres que el método de lectura también reciba `File`, puedes abrirlo directamente:
+
+```java
+// Imports adicionales: java.io.FileReader y java.nio.charset.StandardCharsets
+try (BufferedReader lector = new BufferedReader(
+        new FileReader(fichero, StandardCharsets.UTF_8))) {
+    lector.readLine(); // Saltar la cabecera.
+    String linea;
+    while ((linea = lector.readLine()) != null) {
+        String[] campos = linea.split(";", -1);
+        // Cambia ";" por "," si el fichero usa comas.
+        // Convertir cada campo según su tipo.
+    }
+}
+```
+
+#### Recordatorio para adaptar los campos
+
+- Consulta la cabecera y el SQL antes de preparar el `INSERT`: el orden de los `?` debe coincidir con `setString`, `setObject`, `setBigDecimal`, etc. No incluyas el ID cuando es autoincremental.
+- Para formatos sencillos con textos entrecomillados, elimina únicamente las comillas exteriores. `split(",", -1)` conserva los campos vacíos, pero no interpreta comas dentro de comillas.
+- Si un entero opcional está vacío, puedes utilizar `st.setObject(posicion, campo.isEmpty() ? null : Integer.valueOf(campo), Types.INTEGER);`. Para un decimal opcional, `st.setBigDecimal(posicion, campo.isEmpty() ? null : new BigDecimal(campo));`.
+- Usa `addBatch()` por cada fila, `executeBatch()` cuando se alcancen 10 filas y vuelve a ejecutarlo al final si quedan pendientes. No hagas `commit()` por lote: confirma al final y haz `rollback()` si falla una fila.
+- Para comprobarlo, imprime cuántos registros había antes, prueba un fichero erróneo y comprueba que el recuento no ha cambiado; después ejecuta uno correcto.
+
 ## 4. MySQL a CSV o DAT
 
 `p.Categoria = c.id` conecta producto y categoría. `c.categoria = ?` filtra por el **nombre** que llega al método. El ID de proveedor se conserva desde `productos`. Si el examen pide el **nombre del proveedor**, añade un `JOIN` con `proveedores` por su clave real y selecciona su columna de nombre con un alias, por ejemplo `AS NombreProveedor`. Usa `LEFT JOIN` si hay proveedores opcionales y quieres conservar esos productos.
