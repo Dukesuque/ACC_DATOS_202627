@@ -9,7 +9,8 @@
 | Importar CSV en batch de 10 y una transacción | [3. CSV a MySQL](#3-csv-a-mysql) |
 | Consultar por categoría y exportar CSV o DAT | [4. MySQL a CSV o DAT](#4-mysql-a-csv-o-dat) |
 | Importar un DAT a otra tabla | [5. DAT a MySQL](#5-dat-a-mysql) |
-| Reutilizar CRUD, conversions, ordenación, log o directorios | [7. Bloques de prácticas anteriores](#7-bloques-de-prácticas-anteriores) |
+| Reutilizar CRUD y conversiones de clase | [7. Bloques de prácticas anteriores](#7-bloques-de-prácticas-anteriores) |
+| Encontrar un método de apoyo de TXT, CSV, DAT, rutas o directorios | [9. Buscador de métodos de apoyo para ficheros](#9-buscador-de-métodos-de-apoyo-para-ficheros) |
 
 ## 1. Proyecto y clases
 
@@ -843,3 +844,660 @@ Para cada ruta usa `getFileName()` para el nombre y `getParent().getFileName()` 
 - **Exportación.** Verifica que el CSV empieza con cabecera y que solo salen los activos de la categoría seleccionada.
 - **Compatibilidad del DAT.** Un `ArrayList<String>`, un `ArrayList<Producto>` y varios objetos escritos uno a uno tienen lectores distintos. Mantén también el paquete de `Producto` si reutilizas un DAT que ya existe.
 - **Destino.** Comprueba que `ProductosNoVenta` existe antes de importar el DAT. Si repetiste la importación, revisa si los IDs ya están en la tabla.
+
+## 9. Buscador de métodos de apoyo para ficheros
+
+Usa **Ctrl+F** con el nombre de la derecha. Los métodos de **9.1 a 9.8** se pueden reunir debajo de los imports de una clase `FicherosApoyo`. Para copiar una operación aislada, copia también el auxiliar que se indica en su explicación.
+
+| Si necesitas… | Busca este método |
+|---|---|
+| Saber dónde busca Java el archivo | `rutaAbsoluta` |
+| Validar si existe y termina en una extensión | `comprobarEntrada` |
+| Cambiar extensión o colocar `_ord` | `rutaSalida` |
+| Crear la carpeta de salida | `crearCarpetaPadre` |
+| Leer TXT entero, leer en Windows-1252 o saltar cabecera | `leerLineas` |
+| Leer el TXT quitando un BOM UTF-8 | `leerLineasSinBom` |
+| Guardar TXT, reemplazarlo o añadir al final | `escribirLineas` |
+| Copiar un archivo byte a byte o moverlo | `copiarArchivo` / `moverArchivo` |
+| Separar CSV simple, TSV o delimitador `\|` | `separarSimple` |
+| Leer CSV con campos entrecomillados | `separarCsv` |
+| Escapar comillas, separadores y saltos al exportar | `formarFilaCsv` |
+| Cambiar separador y orden de columnas | `cambiarSeparadorYColumnas` |
+| Archivo de productos → objetos, con validación | `leerProductosCsv` |
+| Ordenar alfabéticamente conservando la cabecera | `ordenarSinCabecera` |
+| Filtrar, invertir o cambiar filas de texto | `filtrarSinCabecera` / `invertirSinCabecera` / `cambiarFila` |
+| Añadir al log con fecha y rutas | `anadirLog` |
+| Conservar el contenido exacto de un CSV dentro de un DAT | `textoToBinarioExacto` / `binarioToTextoExacto` |
+| Escribir y leer una lista en un solo objeto | `escribirListaObjetos` / `leerListaProductos` |
+| Escribir objetos uno a uno y parar al final | `escribirProductosUnoAUno` / `leerProductosHastaEof` |
+| Elegir los campos y guardar binario sin serializar | `escribirRegistrosBinarios` / `leerRegistrosBinarios` |
+| Leer o modificar un entero directamente por posición | `leerEnteroEn` / `cambiarEnteroEn` |
+| Listar un nivel o recorrer subdirectorios | `listarPorExtension` |
+| Sacar el título, año, calidad y formato de un archivo | `filaPelicula` |
+
+### 9.1 Imports y rutas
+
+Guarda esta cabecera como `ficheros/FicherosApoyo.java` si quieres reunir todos los bloques. Pega los métodos de 9.1 a 9.8 dentro de la clase y añade la llave final. Si tu modelo usa otro paquete, cambia `models.Producto`.
+
+<!-- FILE_SUPPORT -->
+```java
+package ficheros;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.RandomAccessFile;
+import java.math.BigDecimal;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import models.Producto;
+
+public class FicherosApoyo {
+```
+
+`Path.of("productos.csv")` se resuelve desde la carpeta de trabajo. Si Eclipse no lo encuentra, imprime `rutaAbsoluta(Path.of("productos.csv"))`. Para una ruta de Windows en el código puedes escribir `Path.of("C:/Practicas/productos.csv")`. Para manejar un `File` que ya tienes, usa `archivo.toPath()`. Si la ruta llega desde `Main`, verifica `args.length` antes de usar `Path.of(args[0])`.
+
+<!-- FILE_SUPPORT -->
+```java
+    public static Path rutaAbsoluta(Path ruta) {
+        return ruta.toAbsolutePath().normalize();
+    }
+
+    public static void comprobarEntrada(Path ruta, String extension) throws IOException {
+        String nombre = ruta.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (!nombre.endsWith(extension.toLowerCase(Locale.ROOT))) {
+            throw new IOException("Expected extension " + extension + ": " + ruta);
+        }
+        if (!Files.isRegularFile(ruta)) {
+            throw new IOException("File not found: " + rutaAbsoluta(ruta));
+        }
+    }
+
+    public static Path rutaSalida(Path entrada, String sufijo, String extension) {
+        String nombre = entrada.getFileName().toString();
+        int ultimoPunto = nombre.lastIndexOf('.');
+        String base = ultimoPunto > 0 ? nombre.substring(0, ultimoPunto) : nombre;
+        return entrada.resolveSibling(base + sufijo + extension);
+    }
+
+    public static void crearCarpetaPadre(Path salida) throws IOException {
+        Path padre = salida.getParent();
+        if (padre != null) {
+            Files.createDirectories(padre);
+        }
+    }
+
+    public static void copiarArchivo(Path entrada, Path salida) throws IOException {
+        crearCarpetaPadre(salida);
+        Files.copy(entrada, salida);
+    }
+
+    public static void moverArchivo(Path entrada, Path salida) throws IOException {
+        crearCarpetaPadre(salida);
+        Files.move(entrada, salida);
+    }
+```
+
+Ejemplo: `rutaSalida(Path.of("datos/productos.v1.csv"), "_ord", ".dat")` produce `datos/productos.v1_ord.dat`. `copiarArchivo` y `moverArchivo` fallan si el destino existe. Añade `StandardCopyOption.REPLACE_EXISTING` como tercer argumento solo si el ejercicio pide reemplazarlo. Para consultar el tamaño, usa `Files.size(ruta)`. Para borrar un archivo de prueba si existe, usa `Files.deleteIfExists(ruta)`.
+
+### 9.2 Leer TXT y escribir, reemplazar o añadir
+
+`leerLineas` permite conservar o saltar la primera línea y elegir la codificación. Usa `StandardCharsets.UTF_8` normalmente. Para un archivo de clase guardado expresamente en Windows-1252, usa `Charset.forName("windows-1252")`. `leerLineasSinBom` elimina la marca UTF-8 si aparece al principio de la primera línea.
+
+<!-- FILE_SUPPORT -->
+```java
+    public static ArrayList<String> leerLineas(Path ruta, boolean saltarCabecera,
+                                              Charset codificacion) throws IOException {
+        ArrayList<String> lineas = new ArrayList<>();
+
+        try (BufferedReader lector = Files.newBufferedReader(ruta, codificacion)) {
+            if (saltarCabecera) {
+                lector.readLine();
+            }
+
+            String linea;
+            while ((linea = lector.readLine()) != null) {
+                lineas.add(linea);
+            }
+        }
+
+        return lineas;
+    }
+
+    public static ArrayList<String> leerLineasSinBom(Path ruta) throws IOException {
+        ArrayList<String> lineas = leerLineas(ruta, false, StandardCharsets.UTF_8);
+        if (!lineas.isEmpty() && lineas.get(0).startsWith("\uFEFF")) {
+            lineas.set(0, lineas.get(0).substring(1));
+        }
+        return lineas;
+    }
+
+    public static void escribirLineas(Path ruta, List<String> lineas, boolean anadir)
+            throws IOException {
+        crearCarpetaPadre(ruta);
+        StandardOpenOption modo = anadir
+                ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING;
+
+        try (BufferedWriter escritor = Files.newBufferedWriter(
+                ruta, StandardCharsets.UTF_8, StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, modo)) {
+            for (String linea : lineas) {
+                escritor.write(linea);
+                escritor.newLine();
+            }
+        }
+    }
+```
+
+| Quieres | Llamada |
+|---|---|
+| Cargar todas las líneas | `leerLineas(ruta, false, StandardCharsets.UTF_8)` |
+| Leer las filas sin cabecera | `leerLineas(ruta, true, StandardCharsets.UTF_8)` |
+| Guardar un fichero nuevo o reescribirlo | `escribirLineas(salida, lineas, false)` |
+| Añadir una línea a un log | `escribirLineas(log, List.of(mensaje), true)` |
+| Leer TODO el texto en un solo `String` | `Files.readString(ruta, StandardCharsets.UTF_8)` |
+| Escribir TODO el texto en una sola llamada | `Files.writeString(salida, texto, StandardCharsets.UTF_8)` |
+
+Al añadir al final, el ejemplo de log funciona porque cada escritura del programa termina en salto de línea. Si el fichero ya existe y alguien dejó la última línea sin salto, añade el salto antes del primer registro nuevo. Si necesitas preservar los saltos de línea y la presencia o ausencia de salto final exactamente, usa los métodos de bytes de 9.6.
+
+### 9.3 CSV, TSV, cabecera y cambio de columnas
+
+Para campos simples, `split(Pattern.quote(separador), -1)` interpreta el separador literalmente, incluso `|`. El `-1` conserva las celdas vacías al final. Para filas con comillas usa `separarCsv`, que acepta un delimitador dentro de comillas y las comillas escapadas como `""`. Este lector recibe **una fila física completa**. Si la entrada permite saltos dentro de comillas, necesitarás leer registros completos con un lector CSV que los admita. El escritor sí sabe entrecomillar esos valores.
+
+<!-- FILE_SUPPORT -->
+```java
+    public static String[] separarSimple(String linea, String separador) {
+        return linea.split(Pattern.quote(separador), -1);
+    }
+
+    public static ArrayList<String> separarCsv(String linea, char separador)
+            throws IOException {
+        ArrayList<String> campos = new ArrayList<>();
+        StringBuilder campo = new StringBuilder();
+        boolean enComillas = false;
+        boolean comillasCerradas = false;
+
+        for (int i = 0; i < linea.length(); i++) {
+            char actual = linea.charAt(i);
+
+            if (enComillas) {
+                if (actual == '"') {
+                    if (i + 1 < linea.length() && linea.charAt(i + 1) == '"') {
+                        campo.append('"');
+                        i++;
+                    } else {
+                        enComillas = false;
+                        comillasCerradas = true;
+                    }
+                } else {
+                    campo.append(actual);
+                }
+            } else if (actual == separador) {
+                campos.add(campo.toString());
+                campo.setLength(0);
+                comillasCerradas = false;
+            } else if (actual == '"' && campo.length() == 0 && !comillasCerradas) {
+                enComillas = true;
+            } else if (comillasCerradas || actual == '"') {
+                throw new IOException("Invalid CSV field: " + linea);
+            } else {
+                campo.append(actual);
+            }
+        }
+
+        if (enComillas) {
+            throw new IOException("Unclosed CSV quotes: " + linea);
+        }
+
+        campos.add(campo.toString());
+        return campos;
+    }
+
+    public static String formarFilaCsv(char separador, Object... valores) {
+        ArrayList<String> campos = new ArrayList<>();
+
+        for (Object valor : valores) {
+            String campo = valor == null ? "" : valor.toString();
+            if (campo.indexOf(separador) >= 0 || campo.indexOf('"') >= 0
+                    || campo.indexOf('\n') >= 0 || campo.indexOf('\r') >= 0) {
+                campo = "\"" + campo.replace("\"", "\"\"") + "\"";
+            }
+
+            campos.add(campo);
+        }
+
+        return String.join(String.valueOf(separador), campos);
+    }
+
+    public static void cambiarSeparadorYColumnas(Path entrada, Path salida,
+            char separadorEntrada, char separadorSalida, int... orden) throws IOException {
+
+        ArrayList<String> modificadas = new ArrayList<>();
+
+        for (String linea : leerLineasSinBom(entrada)) {
+            ArrayList<String> campos = separarCsv(linea, separadorEntrada);
+            String[] elegidos = new String[orden.length];
+
+            for (int i = 0; i < orden.length; i++) {
+                if (orden[i] < 0 || orden[i] >= campos.size()) {
+                    throw new IOException("Column missing: " + orden[i]);
+                }
+                elegidos[i] = campos.get(orden[i]);
+            }
+
+            modificadas.add(formarFilaCsv(separadorSalida, (Object[]) elegidos));
+        }
+
+        escribirLineas(salida, modificadas, false);
+    }
+```
+
+Ejemplo para pasar `EMPRESA,EDAD,NUM_EMPLEADOS` a un TSV con orden `EDAD,EMPRESA,NUM_EMPLEADOS`. Usa `cambiarSeparadorYColumnas(entrada, salida, ',', '\t', 1, 0, 2)`. La primera iteración aplica el mismo cambio a la cabecera. Para conservar el orden, pasa los índices originales, por ejemplo `0, 1, 2`.
+
+### 9.4 De CSV a objetos y de objetos a TXT
+
+Esta variante lee las cuatro columnas del CSV de entrada de Neptuno. Puedes pegarla como alternativa al `leerCsv` del DAO. Depende de `separarCsv` y `leerLineasSinBom`, de modo que soporta comillas en una fila física y elimina el BOM si aparece.
+
+<!-- FILE_SUPPORT -->
+```java
+    public static ArrayList<Producto> leerProductosCsv(Path archivo, char separador)
+            throws IOException {
+
+        ArrayList<String> lineas = leerLineasSinBom(archivo);
+        ArrayList<Producto> productos = new ArrayList<>();
+
+        for (int i = 1; i < lineas.size(); i++) {
+            String linea = lineas.get(i);
+            if (linea.isBlank()) {
+                continue;
+            }
+
+            ArrayList<String> campos = separarCsv(linea, separador);
+            if (campos.size() != 4) {
+                throw new IOException("Expected four fields on line " + (i + 1));
+            }
+
+            try {
+                Producto producto = new Producto();
+                producto.setNombre(campos.get(0));
+                producto.setIdProveedor(Integer.parseInt(campos.get(1).trim()));
+                producto.setIdCategoria(Integer.parseInt(campos.get(2).trim()));
+                producto.setPrecioUnidad(new BigDecimal(campos.get(3).trim()));
+                productos.add(producto);
+            } catch (NumberFormatException e) {
+                throw new IOException("Invalid numeric value on line " + (i + 1), e);
+            }
+        }
+
+        return productos;
+    }
+
+    public static void escribirProductosDetalle(Path archivo, List<Producto> productos)
+            throws IOException {
+        crearCarpetaPadre(archivo);
+
+        try (BufferedWriter escritor = Files.newBufferedWriter(archivo)) {
+            for (Producto producto : productos) {
+                escritor.write("Nombre: " + producto.getNombre());
+                escritor.newLine();
+                escritor.write("Precio: " + producto.getPrecioUnidad());
+                escritor.newLine();
+                escritor.newLine();
+            }
+        }
+    }
+
+    public static void escribirProductosCuatroCampos(Path archivo, List<Producto> productos,
+                                                     char separador) throws IOException {
+        ArrayList<String> lineas = new ArrayList<>();
+        lineas.add(formarFilaCsv(separador, "nombre", "idProveedor", "idCategoria", "precioUnidad"));
+
+        for (Producto producto : productos) {
+            lineas.add(formarFilaCsv(separador, producto.getNombre(),
+                    producto.getIdProveedor(), producto.getIdCategoria(), producto.getPrecioUnidad()));
+        }
+
+        escribirLineas(archivo, lineas, false);
+    }
+```
+
+Para la versión de Empleado, sustituye el modelo y convierte empresa, edad y número de empleados. El patrón es **fila → campos → objeto → `lista.add(...)`**. Para escribir, el recorrido va al revés: **objeto → getters → línea**.
+
+### 9.5 Ordenar, filtrar, invertir, modificar y registrar
+
+`subList(1, lineas.size())` es una vista de las filas de datos. Ordenarla o invertirla modifica la lista original desde la posición 1. Para un filtrado, el auxiliar devuelve una lista nueva y copia primero la cabecera. Pásale un criterio como `linea -> linea.startsWith("Zumo")`.
+
+<!-- FILE_SUPPORT -->
+```java
+    public static void ordenarSinCabecera(List<String> lineas) {
+        if (lineas.size() > 1) {
+            lineas.subList(1, lineas.size()).sort(String.CASE_INSENSITIVE_ORDER);
+        }
+    }
+
+    public static void invertirSinCabecera(List<String> lineas) {
+        if (lineas.size() > 1) {
+            Collections.reverse(lineas.subList(1, lineas.size()));
+        }
+    }
+
+    public static ArrayList<String> filtrarSinCabecera(List<String> lineas,
+                                                        Predicate<String> criterio) {
+        ArrayList<String> resultado = new ArrayList<>();
+        if (!lineas.isEmpty()) {
+            resultado.add(lineas.get(0));
+        }
+
+        for (int i = 1; i < lineas.size(); i++) {
+            if (criterio.test(lineas.get(i))) {
+                resultado.add(lineas.get(i));
+            }
+        }
+
+        return resultado;
+    }
+
+    public static void cambiarFila(Path origen, Path destino, int indice,
+                                   String nuevaLinea) throws IOException {
+        ArrayList<String> lineas = leerLineas(origen, false, StandardCharsets.UTF_8);
+        if (indice < 0 || indice >= lineas.size()) {
+            throw new IOException("Row index out of range: " + indice);
+        }
+
+        lineas.set(indice, nuevaLinea);
+        escribirLineas(destino, lineas, false);
+    }
+
+    public static void anadirLog(Path log, String metodo, Path entrada, Path salida)
+            throws IOException {
+        String fecha = LocalDateTime.now().format(
+                DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        String registro = fecha + " Metodo: " + metodo
+                + " Fichero entrada: " + entrada + " Fichero salida: " + salida;
+
+        escribirLineas(log, List.of(registro), true);
+    }
+```
+
+Para ordenar por **un campo numérico**, transforma primero las filas en objetos y usa `productos.sort(java.util.Comparator.comparing(Producto::getPrecioUnidad, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))`. Eso ordena por precio y deja al final los valores nulos. Llama al log después de que termine la escritura de salida.
+
+### 9.6 Binarios · Escoge el lector según el escritor
+
+| Qué guardó el escritor | Qué hace el lector |
+|---|---|
+| La lista en un solo `writeObject(lista)` | Llama una vez a `readObject()` y recupera la lista. |
+| Un producto en cada `writeObject(producto)` | Repite `readObject()` y termina al leer el EOF del fichero de práctica. |
+| Tipos primitivos en un orden fijo | Usa los `readXxx` correspondientes en el mismo orden. |
+| Los bytes del fichero en un único `byte[]` serializado | Recupera el array y escribe esos bytes tal cual. |
+
+Para código de objetos, usa el DAT que has generado tú con el mismo formato y modelo.
+
+<!-- FILE_SUPPORT -->
+```java
+    public static void escribirListaObjetos(Path archivo, ArrayList<Producto> lista)
+            throws IOException {
+        crearCarpetaPadre(archivo);
+        try (ObjectOutputStream salida = new ObjectOutputStream(Files.newOutputStream(archivo))) {
+            salida.writeObject(lista);
+        }
+    }
+
+    public static ArrayList<Producto> leerListaProductos(Path archivo)
+            throws IOException, ClassNotFoundException {
+        try (ObjectInputStream entrada = new ObjectInputStream(Files.newInputStream(archivo))) {
+            Object objeto = entrada.readObject();
+            if (!(objeto instanceof List<?>)) {
+                throw new IOException("Expected a product list.");
+            }
+
+            ArrayList<Producto> productos = new ArrayList<>();
+            for (Object elemento : (List<?>) objeto) {
+                if (!(elemento instanceof Producto)) {
+                    throw new IOException("Expected a Producto.");
+                }
+
+                productos.add((Producto) elemento);
+            }
+            return productos;
+        }
+    }
+
+    public static void escribirProductosUnoAUno(Path archivo, List<Producto> lista,
+                                                boolean inverso) throws IOException {
+        crearCarpetaPadre(archivo);
+        try (ObjectOutputStream salida = new ObjectOutputStream(Files.newOutputStream(archivo))) {
+            for (int i = 0; i < lista.size(); i++) {
+                int posicion = inverso ? lista.size() - 1 - i : i;
+                salida.writeObject(lista.get(posicion));
+            }
+        }
+    }
+
+    public static ArrayList<Producto> leerProductosHastaEof(Path archivo)
+            throws IOException, ClassNotFoundException {
+        ArrayList<Producto> productos = new ArrayList<>();
+
+        try (ObjectInputStream entrada = new ObjectInputStream(Files.newInputStream(archivo))) {
+            boolean fin = false;
+            while (!fin) {
+                try {
+                    Object objeto = entrada.readObject();
+                    if (!(objeto instanceof Producto)) {
+                        throw new IOException("Expected a Producto.");
+                    }
+                    productos.add((Producto) objeto);
+                } catch (EOFException e) {
+                    fin = true;
+                }
+            }
+        }
+
+        return productos;
+    }
+
+    public static void textoToBinarioExacto(Path entrada, Path salida) throws IOException {
+        byte[] datos = Files.readAllBytes(entrada);
+        crearCarpetaPadre(salida);
+
+        try (ObjectOutputStream escritor = new ObjectOutputStream(Files.newOutputStream(salida))) {
+            escritor.writeObject(datos);
+        }
+    }
+
+    public static void binarioToTextoExacto(Path entrada, Path salida)
+            throws IOException, ClassNotFoundException {
+        byte[] datos;
+
+        try (ObjectInputStream lector = new ObjectInputStream(Files.newInputStream(entrada))) {
+            Object objeto = lector.readObject();
+            if (!(objeto instanceof byte[])) {
+                throw new IOException("Expected serialized bytes.");
+            }
+            datos = (byte[]) objeto;
+        }
+
+        crearCarpetaPadre(salida);
+        Files.write(salida, datos);
+    }
+```
+
+El par `textoToBinarioExacto` y `binarioToTextoExacto` conserva la codificación original, las comillas y los saltos exactamente. Como carga el contenido entero, úsalo con ficheros pequeños. Si necesitas **ordenar filas**, trabaja con la lista de líneas de la Tarea 2. Para copiar directamente un archivo grande, usa `copiarArchivo`.
+
+### 9.7 Binario de primitivos y acceso por posición
+
+Este ejemplo escribe un contador y, por registro, **nombre con `writeUTF`, proveedor con `writeInt`, categoría con `writeInt` y precio decimal como texto con `writeUTF`**. El precio viaja como texto para conservar el valor de `BigDecimal`. La plantilla supone que esos cuatro campos tienen valor. Si el formato recibido ya está definido, ajusta los tipos al formato pedido.
+
+<!-- FILE_SUPPORT -->
+```java
+    public static void escribirRegistrosBinarios(Path archivo, List<Producto> productos)
+            throws IOException {
+        crearCarpetaPadre(archivo);
+        try (DataOutputStream salida = new DataOutputStream(Files.newOutputStream(archivo))) {
+            salida.writeInt(productos.size());
+
+            for (Producto producto : productos) {
+                salida.writeUTF(producto.getNombre());
+                salida.writeInt(producto.getIdProveedor());
+                salida.writeInt(producto.getIdCategoria());
+                salida.writeUTF(producto.getPrecioUnidad().toPlainString());
+            }
+        }
+    }
+
+    public static ArrayList<Producto> leerRegistrosBinarios(Path archivo) throws IOException {
+        ArrayList<Producto> productos = new ArrayList<>();
+
+        try (DataInputStream entrada = new DataInputStream(Files.newInputStream(archivo))) {
+            int cantidad = entrada.readInt();
+            if (cantidad < 0) {
+                throw new IOException("Invalid record count: " + cantidad);
+            }
+
+            for (int i = 0; i < cantidad; i++) {
+                Producto producto = new Producto();
+                producto.setNombre(entrada.readUTF());
+                producto.setIdProveedor(entrada.readInt());
+                producto.setIdCategoria(entrada.readInt());
+                producto.setPrecioUnidad(new BigDecimal(entrada.readUTF()));
+                productos.add(producto);
+            }
+        }
+
+        return productos;
+    }
+
+    public static int leerEnteroEn(Path archivo, int indice) throws IOException {
+        try (RandomAccessFile fichero = new RandomAccessFile(archivo.toFile(), "r")) {
+            fichero.seek(posicionEntero(fichero, indice));
+            return fichero.readInt();
+        }
+    }
+
+    public static void cambiarEnteroEn(Path archivo, int indice, int valor)
+            throws IOException {
+        comprobarArchivoExistente(archivo);
+        try (RandomAccessFile fichero = new RandomAccessFile(archivo.toFile(), "rw")) {
+            fichero.seek(posicionEntero(fichero, indice));
+            fichero.writeInt(valor);
+        }
+    }
+
+    private static long posicionEntero(RandomAccessFile fichero, int indice)
+            throws IOException {
+        long posicion = (long) indice * Integer.BYTES;
+        if (indice < 0 || posicion + Integer.BYTES > fichero.length()) {
+            throw new IOException("Integer index out of range: " + indice);
+        }
+        return posicion;
+    }
+
+    private static void comprobarArchivoExistente(Path archivo) throws IOException {
+        if (!Files.isRegularFile(archivo)) {
+            throw new IOException("File not found: " + archivo);
+        }
+    }
+```
+
+`leerEnteroEn` y `cambiarEnteroEn` son para un archivo que contiene **solo enteros consecutivos, sin cabecera**. Cada `int` ocupa cuatro bytes. Para registros de tamaño fijo, la idea es `offset = cabeceraEnBytes + indice * bytesPorRegistro`. Con `writeUTF` el tamaño del campo varía con su contenido, así que necesitas recorrer el fichero o disponer de las posiciones.
+
+### 9.8 Directorios y nombres de películas
+
+Con `recursivo = false` miras solo la carpeta indicada. Con `true` incluyes subdirectorios. Esta variante acepta `.mp4` y `.mkv` cuando los pasas como filtros y toma la calidad de la carpeta padre. Si el nombre contiene `(2020)` lo usa como año. Si el nombre termina en una etiqueta de calidad igual a la carpeta, también la quita del título.
+
+<!-- FILE_SUPPORT -->
+```java
+    public static List<Path> listarPorExtension(Path carpeta, boolean recursivo,
+                                                String... extensiones) throws IOException {
+        try (Stream<Path> rutas = recursivo ? Files.walk(carpeta) : Files.list(carpeta)) {
+            return rutas.filter(Files::isRegularFile)
+                    .filter(ruta -> coincideExtension(ruta, extensiones))
+                    .sorted()
+                    .collect(Collectors.toList());
+        }
+    }
+
+    private static boolean coincideExtension(Path archivo, String[] extensiones) {
+        String nombre = archivo.getFileName().toString().toLowerCase(Locale.ROOT);
+
+        for (String extension : extensiones) {
+            if (nombre.endsWith(extension.toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static String filaPelicula(Path ruta) {
+        String nombre = ruta.getFileName().toString();
+        int punto = nombre.lastIndexOf('.');
+        String formato = punto < 0 ? "" : nombre.substring(punto + 1).toLowerCase(Locale.ROOT);
+        String titulo = punto < 0 ? nombre : nombre.substring(0, punto);
+        Path padre = ruta.getParent();
+        Path carpeta = padre == null ? null : padre.getFileName();
+        String calidad = carpeta == null ? "" : carpeta.toString();
+
+        Matcher matcher = Pattern.compile("\\((\\d{4})\\)").matcher(titulo);
+        String anio = "";
+        if (matcher.find()) {
+            anio = matcher.group(1);
+            titulo = (titulo.substring(0, matcher.start())
+                    + " " + titulo.substring(matcher.end())).trim();
+        }
+
+        if (!calidad.isEmpty()) {
+            titulo = titulo.replaceFirst("\\s+" + Pattern.quote(calidad) + "$", "").trim();
+        }
+
+        return formarFilaCsv(';', titulo, anio, calidad, formato);
+    }
+
+    public static void exportarPeliculas(Path carpeta, Path csv) throws IOException {
+        ArrayList<String> filas = new ArrayList<>();
+
+        for (Path pelicula : listarPorExtension(carpeta, true, ".mkv", ".mp4")) {
+            filas.add(filaPelicula(pelicula));
+        }
+
+        escribirLineas(csv, filas, false);
+    }
+
+}
+```
+
+Ajusta en `exportarPeliculas` si el enunciado exige cabecera o un `;` final. Ejemplo: `BDRip/Mi pelicula (2020) BDRip.mkv` se convierte en `Mi pelicula;2020;BDRip;mkv`.
+
+### 9.9 Errores que puedes reconocer por el mensaje
+
+| Error o síntoma | Qué revisar |
+|---|---|
+| `FileNotFoundException` o `NoSuchFileException` | Imprime la ruta absoluta. Comprueba carpeta, extensión y directorio de trabajo de Eclipse. |
+| `invalid stream header: 454D5052` | `454D5052` es `EMPR`. Estás leyendo texto que empieza por `EMPRESA` con un lector de objetos. |
+| `ClassCastException` al leer el DAT | Comprueba si guardaste una lista, un objeto suelto o una lista de otro tipo. |
+| `NotSerializableException` | Revisa que el modelo y los objetos que contiene admitan serialización. |
+| `InvalidClassException` o `ClassNotFoundException` | Comprueba la clase, paquete y versión que se usaron al escribir el DAT. |
+| `NumberFormatException` con `18.50` | Usa `BigDecimal` para el precio. Comprueba si el ejercicio usa punto o coma decimal. |
+| Todo el CSV queda pegado en una línea | Coloca `newLine()` dentro del `for`. |
+| Desaparece la última columna vacía | Usa `split(..., -1)` en el formato de campos simples. |
+| La cabecera aparece en medio del fichero | Ordena solo las posiciones a partir de la 1. |
+| El log anterior desaparece | Usa apertura en modo `APPEND` o `new FileWriter(ruta, true)`. |
