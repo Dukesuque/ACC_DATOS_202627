@@ -5,6 +5,7 @@ import modelo.Producto;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileReader;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
@@ -135,83 +136,72 @@ public class ProductoDAO {
                 + "precio_unidad, unidades_existencia, unidades_pedido, nivel_nuevo_pedido, suspendido) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
+        int contador = 0;
+
         try (Connection conn = Conexion.getConexion()) {
             conn.setAutoCommit(false);
-            int pendientes = 0;
-            int insertados = 0;
-            int numeroLinea = 1;
 
-            // Una unica transaccion para todo el fichero, incluidos los lotes anteriores.
             try {
-                try (BufferedReader lector = Files.newBufferedReader(fichero.toPath(), StandardCharsets.UTF_8);
+                try (BufferedReader lector = new BufferedReader(new FileReader(fichero, StandardCharsets.UTF_8));
                      PreparedStatement st = conn.prepareStatement(sql)) {
-
                     if (lector.readLine() == null) {
                         throw new IOException("El CSV no tiene cabecera.");
                     }
 
                     String linea;
                     while ((linea = lector.readLine()) != null) {
-                        numeroLinea++;
                         String[] campos = linea.split(",", -1);
+
                         if (campos.length != 9) {
-                            throw new IOException("Numero de campos incorrecto en la linea " + numeroLinea);
+                            throw new IOException("Numero de campos incorrecto en la linea " + (contador + 2));
                         }
 
                         for (int i = 0; i < campos.length; i++) {
                             campos[i] = limpiarCampo(campos[i]);
                         }
 
-                        if (campos[0].isEmpty()) {
-                            throw new IOException("Falta el nombre en la linea " + numeroLinea);
+                        int suspendido = Integer.parseInt(campos[8]);
+                        if (campos[0].isEmpty() || (suspendido != 0 && suspendido != 1 && suspendido != -1)) {
+                            throw new IOException("Datos incorrectos en la linea " + (contador + 2));
                         }
 
-                        try {
-                            int suspendido = Integer.parseInt(campos[8]);
-                            if (suspendido != 0 && suspendido != 1 && suspendido != -1) {
-                                throw new IOException("Suspendido incorrecto en la linea " + numeroLinea);
-                            }
-
-                            st.setString(1, campos[0]);
-                            st.setObject(2, enteroONull(campos[1]), Types.INTEGER);
-                            st.setObject(3, enteroONull(campos[2]), Types.INTEGER);
-                            st.setString(4, campos[3].isEmpty() ? null : campos[3]);
-                            st.setBigDecimal(5, campos[4].isEmpty() ? null : new BigDecimal(campos[4]));
-                            st.setObject(6, enteroONull(campos[5]), Types.SMALLINT);
-                            st.setObject(7, enteroONull(campos[6]), Types.SMALLINT);
-                            st.setObject(8, enteroONull(campos[7]), Types.INTEGER);
-                            st.setInt(9, suspendido);
-                        } catch (NumberFormatException e) {
-                            throw new IOException("Dato numerico incorrecto en la linea " + numeroLinea, e);
-                        }
+                        st.setString(1, campos[0]);
+                        st.setObject(2, enteroONull(campos[1]), Types.INTEGER);
+                        st.setObject(3, enteroONull(campos[2]), Types.INTEGER);
+                        st.setString(4, campos[3].isEmpty() ? null : campos[3]);
+                        st.setBigDecimal(5, campos[4].isEmpty() ? null : new BigDecimal(campos[4]));
+                        st.setObject(6, enteroONull(campos[5]), Types.SMALLINT);
+                        st.setObject(7, enteroONull(campos[6]), Types.SMALLINT);
+                        st.setObject(8, enteroONull(campos[7]), Types.INTEGER);
+                        st.setInt(9, suspendido);
 
                         st.addBatch();
-                        pendientes++;
+                        contador++;
 
-                        if (pendientes == 10) {
-                            insertados += ejecutarLote(st);
-                            pendientes = 0;
+                        if (contador % 10 == 0) {
+                            st.executeBatch();
+                            st.clearBatch();
                         }
                     }
 
-                    // Ejecutar el ultimo lote aunque tenga menos de 10 productos.
-                    if (pendientes > 0) {
-                        insertados += ejecutarLote(st);
+                    // Ejecutar los productos que no completan un lote de 10.
+                    if (contador % 10 != 0) {
+                        st.executeBatch();
+                        st.clearBatch();
                     }
                 }
 
-                conn.commit();
-                return insertados;
-
-            } catch (SQLException | IOException | RuntimeException e) {
-                try {
-                    conn.rollback();
-                } catch (SQLException errorRollback) {
-                    e.addSuppressed(errorRollback);
-                }
+                conn.commit(); // Confirmar todos los lotes juntos.
+            } catch (NumberFormatException e) {
+                conn.rollback();
+                throw new IOException("Dato numerico incorrecto en la linea " + (contador + 2), e);
+            } catch (IOException | SQLException | RuntimeException e) {
+                conn.rollback();
                 throw e;
             }
         }
+
+        return contador;
     }
 
     // Quitar las comillas exteriores y respetar los campos vacios.
@@ -225,20 +215,6 @@ public class ProductoDAO {
 
     private Integer enteroONull(String campo) {
         return campo.isEmpty() ? null : Integer.valueOf(campo);
-    }
-
-    private int ejecutarLote(PreparedStatement st) throws SQLException {
-        int filas = 0;
-
-        for (int resultado : st.executeBatch()) {
-            if (resultado == Statement.EXECUTE_FAILED) {
-                throw new SQLException("No se pudo completar el lote.");
-            }
-            filas += resultado == Statement.SUCCESS_NO_INFO ? 1 : resultado;
-        }
-
-        st.clearBatch();
-        return filas;
     }
 
     // 3. Exportar productos activos de una categoria a texto o binario.
