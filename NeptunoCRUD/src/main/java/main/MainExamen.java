@@ -32,7 +32,7 @@ public class MainExamen {
         // 2. El producto 15 tiene una categoria inexistente.
         boolean error = false;
         try {
-            dao.cargarProductos("ficheros/productosError.csv");
+            dao.cargarProductos(new File("ficheros/productosError.csv"));
         } catch (SQLException e) {
             error = true;
             System.out.println("Error esperado en el CSV: " + e.getMessage());
@@ -42,7 +42,7 @@ public class MainExamen {
                 "Rollback: no se ha insertado ningun producto");
 
         // Cargar el CSV correcto y volver a crear la tabla.
-        comprobar(dao.cargarProductos("ficheros/productosNuevos.csv") == 29,
+        comprobar(dao.cargarProductos(new File("ficheros/productosNuevos.csv")) == 29,
                 "29 productos insertados");
         comprobar(dao.listar().size() == inicial + 29, "Numero total de productos correcto");
 
@@ -70,7 +70,7 @@ public class MainExamen {
         // 4. Fichero real, pero con una extension incorrecta.
         boolean extensionIncorrecta = false;
         try {
-            dao.cargarProductos("pom.xml");
+            dao.cargarProductos(new File("pom.xml"));
         } catch (IOException e) {
             extensionIncorrecta = true;
             System.out.println(e.getMessage());
